@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ketamine Infusion Calculator</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        /* Custom tooltip styles to ensure visibility */
+        .tooltip-trigger:hover .tooltip-content {
+            visibility: visible;
+            opacity: 1;
+            transform: translateY(0);
+        }
+        .tooltip-content {
+            visibility: hidden;
+            opacity: 0;
+            transform: translateY(10px);
+            transition: all 0.2s ease-in-out;
+            bottom: 100%;
+            left: 50%;
+            transform: translateX(-50%);
+            margin-bottom: 8px;
+            z-index: 50;
+        }
+        body {
+            background-color: #f0f4f8;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        // Info Icon Component
+        const InfoIcon = ({ tooltip }) => (
+            <div className="relative inline-block ml-2 tooltip-trigger cursor-help">
+                <i data-lucide="info" className="w-4 h-4 text-slate-400 hover:text-blue-600"></i>
+                <div className="tooltip-content absolute w-64 p-3 bg-slate-800 text-white text-xs rounded shadow-lg text-center left-1/2 -translate-x-1/2 pointer-events-none">
+                    {tooltip}
+                    <div className="absolute top-full left-1/2 -translate-x-1/2 border-4 border-transparent border-t-slate-800"></div>
+                </div>
+            </div>
+        );
+
+        const App = () => {
+            // State variables
+            const [weight, setWeight] = useState('');
+            const [bagDose, setBagDose] = useState('');
+            const [hasPush, setHasPush] = useState(false);
+            const [pushDose, setPushDose] = useState('');
+            
+            const [results, setResults] = useState(null);
+            const [error, setError] = useState('');
+
+            // Initialize icons on render
+            useEffect(() => {
+                lucide.createIcons();
+            }, [results, hasPush]); // Re-run when UI changes
+
+            const handleCalculate = () => {
+                setError('');
+                setResults(null);
+
+                // Parse inputs
+                const w = parseFloat(weight);
+                const k = parseFloat(bagDose);
+                const p = hasPush ? parseFloat(pushDose) : 0;
+
+                // Validation
+                if (!w || w <= 0) {
+                    setError("Please enter a valid patient weight.");
+                    return;
+                }
+                if (isNaN(k)) {
+                    setError("Please enter the Ketamine in Bag amount.");
+                    return;
+                }
+                if (hasPush && isNaN(p)) {
+                    setError("Please enter the Push amount.");
+                    return;
+                }
+
+                const totalMg = k + p;
+
+                // 1. Calculate Length of Session
+                // Formula: (ketamine_in_bag+push)/(patient_weight*2/60)
+                const rateFactor = (w * 2) / 60;
+                
+                if (rateFactor === 0) {
+                    setError("Calculation error: Weight results in zero rate.");
+                    return;
+                }
+
+                const lengthUnrounded = totalMg / rateFactor;
+                const lengthRounded = Math.ceil(lengthUnrounded);
+
+                // 2. Calculate Saline
+                // No push: 150/60 * length_unrounded
+                // Push: 60 + (150/60 * (length_unrounded - 32))
+                let salineUnrounded = 0;
+                const salineRatePerMin = 150 / 60;
+
+                if (!hasPush) {
+                    salineUnrounded = salineRatePerMin * lengthUnrounded;
+                } else {
+                    salineUnrounded = 60 + (salineRatePerMin * (lengthUnrounded - 32));
+                }
+                
+                // Safety check for negative saline (unlikely but possible with tiny doses + push)
+                const salineRounded = Math.max(0, Math.ceil(salineUnrounded));
+
+                // 3. Calculate Rate (mg/kg/hr)
+                // Formula: (ketamine_in_bag+push)/patient_weight/length_of_session_required_not_rounded*60
+                const rateRaw = (totalMg / w / lengthUnrounded) * 60;
+                
+                setResults({
+                    length: lengthRounded,
+                    saline: salineRounded,
+                    rate: rateRaw,
+                    isRateHigh: rateRaw > 2.00001 // Tolerance for floating point math
+                });
+            };
+
+            const clearForm = () => {
+                setWeight('');
+                setBagDose('');
+                setHasPush(false);
+                setPushDose('');
+                setResults(null);
+                setError('');
+            };
+
+            return (
+                <div className="min-h-screen flex items-center justify-center p-4 font-sans">
+                    <div className="bg-white rounded-xl shadow-2xl w-full max-w-lg overflow-hidden">
+                        
+                        {/* Header */}
+                        <div className="bg-blue-900 p-6 text-white">
+                            <h1 className="text-2xl font-bold flex items-center gap-2">
+                                <i data-lucide="activity" className="w-6 h-6"></i>
+                                Infusion Calculator
+                            </h1>
+                            <p className="text-blue-200 text-sm mt-1">Clinical Dosing Tool</p>
+                        </div>
+
+                        <div className="p-6 space-y-6">
+                            
+                            {/* Inputs Section */}
+                            <div className="space-y-4">
+                                <div>
+                                    <label className="block text-sm font-medium text-slate-700 mb-1">Patient Weight (kg)</label>
+                                    <input 
+                                        type="number" 
+                                        value={weight}
+                                        onChange={(e) => setWeight(e.target.value)}
+                                        className="w-full p-3 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
+                                        placeholder="e.g. 70"
+                                    />
+                                </div>
+
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                    <div>
+                                        <label className="block text-sm font-medium text-slate-700 mb-1">Ketamine in Bag (mg)</label>
+                                        <input 
+                                            type="number" 
+                                            value={bagDose}
+                                            onChange={(e) => setBagDose(e.target.value)}
+                                            className="w-full p-3 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
+                                            placeholder="e.g. 200"
+                                        />
+                                    </div>
+                                    
+                                    <div className="flex items-center pt-6">
+                                        <label className="flex items-center cursor-pointer select-none">
+                                            <div className="relative">
+                                                <input 
+                                                    type="checkbox" 
+                                                    className="sr-only" 
+                                                    checked={hasPush} 
+                                                    onChange={(e) => setHasPush(e.target.checked)} 
+                                                />
+                                                <div className={`block w-14 h-8 rounded-full transition ${hasPush ? 'bg-blue-600' : 'bg-slate-300'}`}></div>
+                                                <div className={`dot absolute left-1 top-1 bg-white w-6 h-6 rounded-full transition transform ${hasPush ? 'translate-x-6' : ''}`}></div>
+                                            </div>
+                                            <div className="ml-3 text-slate-700 font-medium">
+                                                Push?
+                                            </div>
+                                        </label>
+                                    </div>
+                                </div>
+
+                                {hasPush && (
+                                    <div className="animate-fade-in">
+                                        <label className="block text-sm font-medium text-slate-700 mb-1">Push Amount (mg)</label>
+                                        <input 
+                                            type="number" 
+                                            value={pushDose}
+                                            onChange={(e) => setPushDose(e.target.value)}
+                                            className="w-full p-3 border border-blue-200 bg-blue-50 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none transition"
+                                            placeholder="e.g. 20"
+                                        />
+                                    </div>
+                                )}
+                            </div>
+
+                            {error && (
+                                <div className="bg-red-50 text-red-600 p-3 rounded-lg text-sm flex items-center gap-2">
+                                    <i data-lucide="alert-circle" className="w-4 h-4"></i>
+                                    {error}
+                                </div>
+                            )}
+
+                            {/* Action Buttons */}
+                            <div className="flex gap-3">
+                                <button 
+                                    onClick={handleCalculate}
+                                    className="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-4 rounded-lg shadow transition transform active:scale-95"
+                                >
+                                    Calculate Results
+                                </button>
+                                <button 
+                                    onClick={clearForm}
+                                    className="px-4 py-3 border border-slate-300 text-slate-600 rounded-lg hover:bg-slate-50 transition"
+                                >
+                                    Clear
+                                </button>
+                            </div>
+
+                            {/* Results Section */}
+                            {results && (
+                                <div className="mt-8 border-t border-slate-200 pt-6 space-y-4 animate-slide-up">
+                                    <h2 className="text-lg font-semibold text-slate-800 mb-4">Infusion Protocol</h2>
+                                    
+                                    {/* Result Item: Length */}
+                                    <div className="bg-slate-50 p-4 rounded-lg border border-slate-200 flex justify-between items-center">
+                                        <div className="flex items-center">
+                                            <span className="text-slate-600 font-medium">Session Length</span>
+                                            <InfoIcon tooltip="Formula: (Total Ketamine) / (Weight * 2 / 60). Result is rounded up." />
+                                        </div>
+                                        <div className="text-2xl font-bold text-blue-900">
+                                            {results.length} <span className="text-sm font-normal text-slate-500">min</span>
+                                        </div>
+                                    </div>
+
+                                    {/* Result Item: Saline */}
+                                    <div className="bg-slate-50 p-4 rounded-lg border border-slate-200 flex justify-between items-center">
+                                        <div className="flex items-center">
+                                            <span className="text-slate-600 font-medium">Saline Required</span>
+                                            <InfoIcon tooltip={hasPush 
+                                                ? "Push Formula: 60 + (150/60 * (length - 32)). Result is rounded up." 
+                                                : "Standard Formula: 150/60 * length. Result is rounded up."} 
+                                            />
+                                        </div>
+                                        <div className="text-2xl font-bold text-blue-900">
+                                            {results.saline} <span className="text-sm font-normal text-slate-500">ml</span>
+                                        </div>
+                                    </div>
+
+                                    {/* Result Item: Rate */}
+                                    <div className={`p-4 rounded-lg border flex flex-col ${results.isRateHigh ? 'bg-red-50 border-red-200' : 'bg-slate-50 border-slate-200'}`}>
+                                        <div className="flex justify-between items-center w-full">
+                                            <div className="flex items-center">
+                                                <span className={`font-medium ${results.isRateHigh ? 'text-red-800' : 'text-slate-600'}`}>Ketamine Rate</span>
+                                                <InfoIcon tooltip="Formula: (Total Ketamine) / Weight / Exact Length * 60" />
+                                            </div>
+                                            <div className={`text-2xl font-bold ${results.isRateHigh ? 'text-red-600' : 'text-blue-900'}`}>
+                                                {results.rate.toFixed(4)} <span className="text-sm font-normal text-slate-500">mg/kg/hr</span>
+                                            </div>
+                                        </div>
+                                        
+                                        {results.isRateHigh && (
+                                            <div className="mt-2 text-xs font-bold text-red-600 flex items-center gap-1">
+                                                <i data-lucide="alert-triangle" className="w-3 h-3"></i>
+                                                The Ketamine mg per kg per hour is over the standard limit
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                    <div className="fixed bottom-2 right-2 text-slate-300 text-xs">
+                       Medical Calculator v1.0
+                    </div>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
